@@ -1,0 +1,397 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Eartquakes VIZ</title>
+  <script id="1" type="text/markdown">
+    # Eartquakes VIZ
+  </script>
+  <script id="3" type="application/vnd.observable.javascript" pinned="">
+    data = FileAttachment("earthquake_clean.csv").csv({typed: true})
+  </script>
+  <script id="5" type="application/vnd.observable.javascript" pinned="">
+    // Map data: outlines of all land on Earth (low detail, to keep it fast)
+    world = d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json")
+  </script>
+  <script id="6" type="application/vnd.observable.javascript" pinned="">
+    // Converter: turns the compact TopoJSON map file into GeoJSON, which D3 can draw
+    topo = import("https://cdn.jsdelivr.net/npm/topojson-client@3/+esm")
+  </script>
+  <script id="7" type="application/vnd.observable.javascript" pinned="">
+    // Hexagon tool: groups quakes into hexagon-shaped map areas (the "bins")
+    d3hexbin = import("https://cdn.jsdelivr.net/npm/d3-hexbin@0.2/+esm")
+  </script>
+  <script id="10" type="application/vnd.observable.javascript" pinned="">
+    settings = ({
+      width: 1100,
+      day: 864e5,                  // one day in milliseconds
+      stepDays: 7,                 // one animation step = one week
+      fadeDays: 90,                // a new quake flashes, then fades out over 90 days
+      recentDays: 60,              // a column turns red if its area had a quake in the last 60 days
+      labelMag: 8.3,               // quakes at least this big get a text label
+      hexRadius: 7,                // size of each map area (hexagon), in pixels
+      start: Date.UTC(1965, 0, 1),
+      end: Date.UTC(2017, 0, 1),
+      speeds: {Slow: 180, Normal: 60, Fast: 20}   // milliseconds per week
+    })
+  </script>
+  <script id="15" type="application/vnd.observable.javascript" pinned="">
+    colors = ({
+      mag: d3.scaleOrdinal(["Below 6", "6–8 (strong)", "8+ (great)"], ["#9aa4b2", "#ffb347", "#ff3b3b"]),
+      heat: d3.scaleSequential([1, 15], d3.interpolateRgb("#ff9a3c", "#ff1f1f")).clamp(true),  // more recent quakes = redder
+      quiet: "#c9a56b",            // column colour when its area is quiet
+      bar: "#4b5d78"               // bar colour when a country is quiet
+    })
+  </script>
+  <script id="14" type="application/vnd.observable.javascript" pinned="">
+    countUpTo = (times, t) => d3.bisectRight(times, t)
+  </script>
+  <script id="18" type="application/vnd.observable.javascript" pinned="">
+    projection = {
+      const p = d3.geoMercator().rotate([-150, 0]).scale(800 / (2 * Math.PI)).translate([410, 0]);
+      p.translate([410, 100 - p([150, 75])[1]]);
+      return p.clipExtent([[10, 100], [810, p([150, -65])[1]]]);
+    }
+  </script>
+  <script id="22" type="application/vnd.observable.javascript" pinned="">
+    mapBottom = projection.clipExtent()[1][1]
+  </script>
+  <script id="21" type="application/vnd.observable.javascript" pinned="">
+    quakes = data
+      .map(d => {
+        const date = new Date(d.datetime);
+        const [x, y] = projection([d.lon, d.lat]);
+        return {id: d.id, t: +date, date, mag: d.mag, group: d.mag_group, country: d.country || "Open ocean", x, y};
+      })
+      .filter(q => !isNaN(q.t) && q.y >= 100 && q.y <= mapBottom)
+      .sort((a, b) => a.t - b.t)
+  </script>
+  <script id="23" type="application/vnd.observable.javascript" pinned="">
+    quakeTimes = quakes.map(q => q.t)
+  </script>
+  <script id="25" type="application/vnd.observable.javascript" pinned="">
+    bins = d3hexbin.hexbin().x(q => q.x).y(q => q.y).radius(settings.hexRadius)(quakes)
+      .map(b => ({
+        key: `${Math.round(b.x)}_${Math.round(b.y)}`,   // unique id for this hexagon
+        x: b.x, y: b.y,
+        quakes: b,                                       // its quakes, in time order
+        times: b.map(q => q.t),
+        region: d3.mode(b, q => q.country)               // most common country in this hexagon
+      }))
+      .sort((a, b) => a.y - b.y)                         // draw back-to-front so front columns overlap back ones
+  </script>
+  <script id="26" type="application/vnd.observable.javascript" pinned="">
+    countries = {
+      const short = {"United States of America": "USA", "Papua New Guinea": "Papua N. Guinea", "Solomon Is.": "Solomon Islands"};
+      return d3.groups(quakes.filter(q => q.country !== "Open ocean"), q => q.country)
+        .map(([name, qs]) => ({name: short[name] ?? name, times: qs.map(q => q.t)}));
+    }
+  </script>
+  <script id="27" type="application/vnd.observable.javascript" pinned="">
+    monthly = d3.rollups(quakes, v => v.length, q => +d3.utcMonth.floor(q.date)).map(([m, n]) => ({m, n}))
+  </script>
+  <script id="29" type="application/vnd.observable.javascript" pinned="">
+    chart = {
+      // ===== SETUP =====
+      const W = settings.width;
+      const H = mapBottom + 165;              // map + room for the legend and timeline below it
+      const day = settings.day;
+      const path = d3.geoPath(projection);    // turns map shapes into SVG drawing instructions
+      const fmtMonth = d3.utcFormat("%b %Y"); // formats a time as "Mar 2011"
+      let t = settings.start;                 // the time currently shown on screen
+      let playing = false;                    // is the animation running?
+      let timer = null;                       // the scheduled next step
+
+      // The outer box (dark background) holding a row of buttons and the picture
+      const root = d3.create("div")
+        .attr("class", "quakes")
+        .attr("style", "position:relative; background:#0b0f17; color:#e6e6e6; font:13px system-ui, sans-serif; padding:12px; border-radius:10px");
+      root.append("style")
+        .text(".quakes button, .quakes select {background:#1f2937; color:#e6e6e6; border:1px solid #374151; border-radius:6px; padding:5px 10px; cursor:pointer}");
+      const controls = root.append("div").attr("style", "display:flex; gap:8px; align-items:center; margin-bottom:4px");
+      const svg = root.append("svg")
+        .attr("viewBox", [0, 0, W, H])
+        .style("width", "100%")
+        .style("display", "block");
+
+      // Helper: add a text label to the picture
+      const label = (x, y, size, color = "#9aa4b2") =>
+        svg.append("text").attr("x", x).attr("y", y).attr("font-size", size).attr("fill", color);
+
+      // ===== SECTION 1: BASE MAP =====
+      svg.append("path").attr("d", path({type: "Sphere"})).attr("fill", "#101827");     // ocean
+      svg.append("path").attr("d", path(d3.geoGraticule10()))                           // grid lines
+        .attr("fill", "none").attr("stroke", "#1a2436");
+      svg.append("path").attr("d", path(topo.feature(world, world.objects.land)))       // land
+        .attr("fill", "#243042").attr("stroke", "#33425a");
+
+      // ===== SECTION 2: 3D COLUMNS (one per hexagon) =====
+      // A gradient (light on the left, dark on the right) that makes a flat shape look round
+      svg.append("defs").html(`<linearGradient id="pipe">
+        <stop offset="0" stop-color="#fff" stop-opacity=".35"/>
+        <stop offset=".45" stop-color="#fff" stop-opacity="0"/>
+        <stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient>`);
+      const R = 3.2;                                                       // column radius in pixels
+      const tube = h => `M${-R},0V${-h}H${R}V0A${R},1.4 0 0 1 ${-R},0Z`;   // column shape of height h
+      const height = d3.scaleLinear([0, d3.max(bins, b => b.times.length)], [0, 130]);  // quakes -> pixels
+      const fill = b => b.recent > 0 ? colors.heat(b.recent) : colors.quiet;           // red if active
+
+      const columns = svg.append("g")
+        .attr("pointer-events", "none")
+        .selectAll("g")
+        .data(bins, b => b.key)              // KEY FUNCTION: each column always belongs to the same hexagon
+        .join("g")
+        .attr("transform", b => `translate(${b.x},${b.y})`)
+        .attr("opacity", 0);
+      columns.append("path").attr("class", "body");                           // the coloured tube
+      columns.append("path").attr("class", "shading").attr("fill", "url(#pipe)");  // the 3D shading on top
+      columns.append("ellipse").attr("class", "top").attr("rx", R).attr("ry", 1.4); // the oval lid
+
+      // ===== SECTION 3: LAYERS FOR FLASHING QUAKES AND LABELS =====
+      const dotLayer = svg.append("g").attr("pointer-events", "none");
+      const textLayer = svg.append("g").attr("pointer-events", "none");
+
+      // ===== SECTION 4: TITLES, DATE, COUNTER, LEGEND =====
+      label(14, 30, 22, "#fff").attr("font-weight", 700)
+        .text("Where the Earth shook: significant earthquakes, 1965–2016");
+      label(14, 52, 13)
+        .text("Each column is a small area of the map. It grows with every M5.5+ earthquake there and turns red while the area is active.");
+      const counter = label(14, 92, 14);
+      const dateLabel = label(810, 92, 34, "#fff").attr("font-weight", 700).attr("text-anchor", "end");
+
+      const legend = svg.append("g")
+        .attr("transform", `translate(18,${mapBottom + 22})`)
+        .attr("font-size", 12)
+        .attr("fill", "#c7ccd4");
+      [["Below 6", 3], ["6–8 (strong)", 5], ["8+ (great)", 7]].forEach(([group, r], i) => {
+        legend.append("circle").attr("cx", i * 105).attr("r", r).attr("fill", colors.mag(group));
+        legend.append("text").attr("x", i * 105 + 11).attr("y", 4).text("M " + group);
+      });
+      [[colors.quiet, "column height = quakes so far"], ["#ff1f1f", "red = active in the last 60 days"]].forEach(([c, text], i) => {
+        const x = 340 + i * 205;
+        legend.append("path").attr("d", tube(14)).attr("transform", `translate(${x},7)`).attr("fill", c);
+        legend.append("text").attr("x", x + 9).attr("y", 4).text(text);
+      });
+
+      // ===== SECTION 5: BAR RACE =====
+      const bar = {x: 838, y: 118, h: 30, maxW: 165, top: 11};   // position, bar height, max width, how many bars
+      label(bar.x, bar.y - 14, 14, "#fff").attr("font-weight", 600).text("Most earthquakes so far");
+      const barLayer = svg.append("g");
+
+      // ===== SECTION 6: TIMELINE (SCRUBBER) =====
+      const tl = {x0: 40, x1: W - 30, y0: mapBottom + 75, y1: mapBottom + 140};   // timeline box
+      const xTime = d3.scaleUtc([settings.start, settings.end], [tl.x0, tl.x1]); // time -> x position
+      const yCount = d3.scaleLinear([0, d3.max(monthly, d => d.n)], [tl.y1, tl.y0]); // count -> bar top
+
+      svg.append("g").attr("fill", "#5b6b84")          // one thin bar per month
+        .selectAll("rect")
+        .data(monthly)
+        .join("rect")
+        .attr("x", d => xTime(d.m))
+        .attr("width", 1.4)
+        .attr("y", d => yCount(d.n))
+        .attr("height", d => tl.y1 - yCount(d.n));
+      svg.append("g")                                   // the year axis
+        .attr("transform", `translate(0,${tl.y1})`)
+        .attr("color", "#6b7280")
+        .call(d3.axisBottom(xTime).ticks(d3.utcYear.every(5)).tickSizeOuter(0));
+      label(tl.x0, tl.y0 - 8, 12).text("Earthquakes per month · click or drag here to move through time");
+
+      const playhead = svg.append("g").attr("pointer-events", "none");   // red line showing the current time
+      playhead.append("line").attr("y1", tl.y0 - 4).attr("y2", tl.y1).attr("stroke", "#ff3b3b").attr("stroke-width", 2);
+      playhead.append("circle").attr("cy", tl.y0 - 4).attr("r", 5).attr("fill", "#ff3b3b");
+
+      svg.append("rect")                                // invisible box that catches clicks and drags
+        .attr("x", tl.x0).attr("y", tl.y0 - 12)
+        .attr("width", tl.x1 - tl.x0).attr("height", tl.y1 - tl.y0 + 12)
+        .attr("fill", "transparent")
+        .style("cursor", "ew-resize")
+        .call(d3.drag().on("start drag", event => {
+          pause();
+          const x = Math.max(tl.x0, Math.min(tl.x1, event.x));   // keep inside the timeline
+          t = +xTime.invert(x);                                  // x position -> time
+          update(0);                                             // redraw instantly
+        }));
+
+      // ===== SECTION 7: TOOLTIP =====
+      let hovered = null;                              // the hexagon under the mouse, if any
+      const tip = root.append("div")
+        .attr("style", "position:absolute; display:none; pointer-events:none; background:#111827f2; border:1px solid #374151; border-radius:6px; padding:8px 10px; font-size:12px; line-height:1.45");
+
+      svg.append("g")                                  // invisible hexagons on top of the map
+        .selectAll("path")
+        .data(bins)
+        .join("path")
+        .attr("d", d3hexbin.hexbin().radius(settings.hexRadius).hexagon())
+        .attr("transform", b => `translate(${b.x},${b.y})`)
+        .attr("fill", "transparent")
+        .on("pointerenter", (event, b) => {
+          hovered = b;
+          d3.select(event.currentTarget).attr("stroke", "#fff");
+        })
+        .on("pointermove", event => {
+          const [x, y] = d3.pointer(event, root.node());
+          tip.style("left", `${x + 14}px`).style("top", `${y + 10}px`);
+          showTip();
+        })
+        .on("pointerleave", event => {
+          hovered = null;
+          d3.select(event.currentTarget).attr("stroke", null);
+          tip.style("display", "none");
+        });
+
+      function showTip() {
+        if (!hovered) return;
+        const n = countUpTo(hovered.times, t);
+        const biggest = d3.greatest(hovered.quakes.slice(0, n), q => q.mag);
+        tip.style("display", "block").html(
+          `<b>${hovered.region}</b><br>` +
+          `${n} quakes up to ${fmtMonth(t)}<br>` +
+          `${hovered.recent} in the last ${settings.recentDays} days` +
+          (biggest ? `<br>Biggest so far: <b>M${biggest.mag}</b> (${d3.utcFormat("%d %b %Y")(biggest.date)})` : ""));
+      }
+
+      // ===== UPDATE: redraw everything for the current time t =====
+      // duration > 0: animate smoothly.  duration = 0: jump instantly.
+      function update(duration) {
+        const tr = svg.transition().duration(duration).ease(d3.easeLinear);
+        const animate = sel => duration > 0 ? sel.transition(tr) : sel.interrupt();
+        const recentStart = t - settings.recentDays * day;
+
+        // A) Columns: height = quakes so far, colour = quakes in the last 60 days
+        for (const b of bins) {
+          b.n = countUpTo(b.times, t);
+          b.recent = b.n - countUpTo(b.times, recentStart);
+        }
+        const changed = columns
+          .filter(b => b.n !== b.drawnN || b.recent !== b.drawnRecent)   // only redraw what changed
+          .each(b => { b.drawnN = b.n; b.drawnRecent = b.recent; });
+        animate(changed).attr("opacity", b => b.n === 0 ? 0 : b.recent > 0 ? 1 : 0.75);
+        animate(changed.selectAll("path")).attr("d", b => tube(height(b.n)));
+        animate(changed.select(".body")).attr("fill", fill);
+        animate(changed.select(".top"))
+          .attr("cy", b => -height(b.n))
+          .attr("fill", b => d3.color(fill(b)).brighter(0.9));
+
+        // B) Quakes of the last 90 days: flash big when new, then shrink and fade
+        const fadeStart = t - settings.fadeDays * day;
+        const live = quakes.slice(countUpTo(quakeTimes, fadeStart), countUpTo(quakeTimes, t));
+        const age = q => (t - q.t) / (settings.fadeDays * day);   // 0 = brand new, 1 = about to vanish
+
+        dotLayer.selectAll("circle")
+          .data(live, q => q.id)                  // KEY FUNCTION: one circle per quake id
+          .join(
+            enter => enter.append("circle")
+              .attr("cx", q => q.x)
+              .attr("cy", q => q.y)
+              .attr("r", 0)
+              .attr("fill", q => colors.mag(q.group))
+              .attr("stroke", q => q.mag >= 8 ? "#fff" : null),
+            update => update,
+            exit => exit.remove()
+          )
+          .call(sel => animate(sel)
+            .attr("r", q => Math.sqrt(q.mag - 5) * 4 * (1 + 3 * (1 - age(q)) ** 8))
+            .attr("fill-opacity", q => 0.9 * (1 - age(q))));
+
+        // Labels for the giant quakes
+        textLayer.selectAll("text")
+          .data(live.filter(q => q.mag >= settings.labelMag), q => q.id)
+          .join(enter => enter.append("text")
+            .attr("x", q => q.x + 11)
+            .attr("y", q => q.y + 4)
+            .attr("fill", "#fff")
+            .attr("font-size", 12)
+            .attr("font-weight", 600)
+            .attr("stroke", "#0b0f17").attr("stroke-width", 3).attr("paint-order", "stroke")
+            .text(q => `M${q.mag} · ${q.country} · ${fmtMonth(q.date)}`))
+          .call(sel => animate(sel).attr("opacity", q => 1 - age(q)));
+
+        // C) Date and counter
+        dateLabel.text(fmtMonth(t));
+        counter.text(`${countUpTo(quakeTimes, t).toLocaleString()} earthquakes so far`);
+
+        // D) Bar race: top countries by quakes so far
+        const ranked = countries
+          .map(c => ({
+            name: c.name,
+            n: countUpTo(c.times, t),
+            recent: countUpTo(c.times, t) - countUpTo(c.times, recentStart)
+          }))
+          .filter(c => c.n > 0)
+          .sort((a, b) => b.n - a.n)
+          .slice(0, bar.top);
+        const barW = d3.scaleLinear([0, ranked[0]?.n || 1], [2, bar.maxW]);
+
+        barLayer.selectAll("g")
+          .data(ranked, c => c.name)              // KEY FUNCTION: one bar per country
+          .join(enter => {
+            const g = enter.append("g")
+              .attr("transform", `translate(${bar.x},${bar.y + bar.top * bar.h})`)   // new bars slide in from the bottom
+              .attr("opacity", 0);
+            g.append("rect").attr("height", bar.h - 6).attr("rx", 3);
+            g.append("text").attr("class", "name").attr("x", 5).attr("y", bar.h / 2).attr("fill", "#fff").attr("font-size", 12);
+            g.append("text").attr("class", "value").attr("y", bar.h / 2).attr("fill", "#c7ccd4").attr("font-size", 12);
+            return g;
+          })
+          .call(g => {
+            animate(g)
+              .attr("transform", (c, i) => `translate(${bar.x},${bar.y + i * bar.h})`)   // move to its rank
+              .attr("opacity", 1);
+            animate(g.select("rect"))
+              .attr("width", c => barW(c.n))
+              .attr("fill", c => c.recent >= 5 ? colors.heat(c.recent) : colors.bar);
+            g.select(".name").text(c => c.name);
+            g.select(".value")
+              .text(c => c.n.toLocaleString())
+              .attr("x", c => Math.max(barW(c.n), c.name.length * 6.6 + 8) + 5);
+          });
+
+        // E) Playhead on the timeline
+        animate(playhead).attr("transform", `translate(${xTime(t)},0)`);
+
+        // F) Keep the tooltip up to date while playing
+        showTip();
+      }
+
+      // ===== CONTROLS: Play/Pause and speed =====
+      const playBtn = controls.append("button")
+        .style("min-width", "86px")
+        .text("Play")
+        .on("click", () => playing ? pause() : play());
+      controls.append("span").text("Speed");
+      const speedSel = controls.append("select");
+      speedSel.selectAll("option")
+        .data(Object.keys(settings.speeds))
+        .join("option")
+        .text(d => d)
+        .property("selected", d => d === "Normal");
+
+      // ===== PLAYBACK: move forward one week at a time =====
+      function tick() {
+        if (!playing) return;
+        t += settings.stepDays * day;                           // one week later
+        if (t >= settings.end) {                                // reached the end
+          t = settings.end;
+          update(0);
+          return pause();
+        }
+        const ms = settings.speeds[speedSel.property("value")]; // how long this step takes
+        update(ms);                                             // animate to the new time
+        timer = d3.timeout(tick, ms);                           // schedule the next step
+      }
+      function play() {
+        if (t >= settings.end) t = settings.start;              // at the end? start over
+        playing = true;
+        playBtn.text("Pause");
+        tick();
+      }
+      function pause() {
+        playing = false;
+        playBtn.text("Play");
+        timer?.stop();
+      }
+      invalidation.then(pause);   // stop the animation if this cell is re-run
+      update(0);
+      return root.node();
+    }
+  </script>
+</notebook>
