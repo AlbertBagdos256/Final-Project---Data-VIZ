@@ -102,8 +102,6 @@ The animation moves forward **one week per step**. I first considered one year p
 - **Missed changes.** At Fast speed, short bursts can pass in under a second. The red colour and the timeline spikes help, but a viewer can still miss events.
 - **Country assignment.** Earthquakes at sea are assigned to the nearest country, so "Japan" includes offshore earthquakes.
 - **Map distortion.** Mercator makes regions far from the equator, such as Alaska and the Aleutians, look larger than they are. Column heights are not affected because they count events, not area.
-- **Mixed magnitude methods.** Most magnitudes are moment magnitudes (Mw), but some use older methods (mb, Ms) that underestimate very large earthquakes, so magnitudes are not perfectly comparable.
-- **Hexagon size.** Results depend somewhat on the hexagon size: larger hexagons merge neighbouring regions, smaller ones split a single aftershock zone.
 
 **With more time,** I would add guided "story" stops that pause at each major burst with a short annotation, compare each region's burst with its own long-term average instead of raw counts, and offer an equal-area projection as an option.
 
