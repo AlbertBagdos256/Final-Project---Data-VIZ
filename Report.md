@@ -30,10 +30,10 @@ All preparation is in the Jupyter notebook in `altair/`, written in Python with 
 ---
 
 ## 2. The Insight
-
 Earthquakes are concentrated in a small number of countries, and those countries sit side by side along the same plate boundaries. 
 Between 1965 and 2016, Indonesia, Japan and Papua New Guinea recorded 2,996, 1,704 and 1,537 M5.5+ earthquakes, together 26.8% of all earthquakes in the dataset. 
 The next two, Tonga (1,501) and Russia.  Where for Russia 88% of incidents happened in the Kamchatka Peninsula and Kuril Islands), which lies on the Pacific Ring of Fire.
+
 ---
 
 ## 3. Static vs. Animated
