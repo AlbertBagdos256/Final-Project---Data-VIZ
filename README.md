@@ -1,7 +1,7 @@
 # Visualizing Global Earthquake Activity (1965–2016)
 
 **Video presentation:** https://youtu.be/M7dZS_Nne4Y
-**Observable notebook (animation):** https://observablehq.com/d/edba6dd68e22c186
+**Observable notebook (animation):** https://observablehq.com/@pendragon/eartquakes-viz
 
 **Team:** Albert Bagdasarov
 
