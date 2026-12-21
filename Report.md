@@ -46,7 +46,6 @@ Both the static charts and the animation reveal the same insight, and both are u
 - **Top 15 countries (by magnitude and by depth).** Bar charts showing which countries have the most earthquakes (Indonesia, Japan, Papua New Guinea, Tonga, Russia) and how strong and deep they were. They confirm that the top countries all lie along the same plate boundaries.
 - **Running total per country.** One line per country, growing over time. Steady slopes are normal activity; sudden steps are bursts after giant earthquakes, such as Indonesia in 2004 and Japan in 2011. This shows *when* the bursts happened, but not *where on the map*.
 - **Heatmap of earthquakes per country per year.** Burst years stand out as dark squares. It is compact, but yearly blocks are too coarse to show that a burst lasted only weeks.
-- **Month-by-month maps of the Indonesia (Sumatra) region.** Six small maps showing the 2004 burst appearing and fading. This shows *where* and *when* together, but only for one region, and the viewer has to compare six separate pictures.
 
 Each chart answers one part of the question well. To get the full picture, though, the viewer has to look at several charts and connect them in their head.
 
