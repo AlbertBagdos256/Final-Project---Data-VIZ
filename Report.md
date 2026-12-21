@@ -1,7 +1,7 @@
 # Visualizing Global Earthquake Activity (1965–2016): Report
 
 **Author:** Albert Bagdasarov
-**Video:** https://youtu.be/M7dZS_Nne4Y · **Animation:** https://observablehq.com/d/edba6dd68e22c186
+**Video:** https://youtu.be/M7dZS_Nne4Y · **Animation:** https://observablehq.com/@pendragon/eartquakes-viz
 
 ---
 
