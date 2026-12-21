@@ -5,9 +5,6 @@
 
 **Team:** Albert Bagdasarov
 
-## Insight
-
-Earthquakes cluster in time as well as in space: giant earthquakes such as Sumatra (December 2004), Chile (February 2010) and Japan (March 2011) set off bursts of hundreds of aftershocks within weeks, which spread along the fault and then fade. Static charts show either *where* or *when* these bursts happened; the animation shows both at once.
 
 ## Project overview
 
@@ -57,12 +54,6 @@ This project explores about 23,000 significant earthquakes (magnitude 5.5 and ab
    Requirements: `pandas`, `numpy`, `altair`, `geopandas`.
 3. Open the Observable notebook link above, or attach `earthquakes_clean.csv` to a copy of it, to run the animation.
 
-## Limitations
-
-- Transitions between weekly steps invent in-between positions; the underlying data is per event.
-- Earthquakes at sea are assigned to the nearest country, so country totals include offshore events.
-- The Mercator projection makes regions far from the equator look larger than they are.
-- Magnitudes come from several measurement methods (mostly moment magnitude), so they are not perfectly comparable.
 
 ## References
 
